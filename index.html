@@ -3537,7 +3537,7 @@
   var citySearchEl = document.getElementById("citySearch");
   var citySearchClearEl = document.getElementById("citySearchClear");
   var country = "all";
-  var city = "all";
+  var selectedCities = [];
   var query = "";
   var secRoutes = document.getElementById("secRoutes");
   var secAirtel = document.getElementById("secAirtel");
@@ -3581,13 +3581,22 @@
   if (!isFinite(target) || target <= 0) target = DEFAULT_TARGET;
   input.value = String(target);
 
-  var zone = "all", origin = "all", view = "all";
+  var zone = "all", view = "all";
+  var origins = [];
+  var VALID_ORIGINS = ["ICN", "GMP", "PUS", "CJJ", "TAE", "CJU"];
   var KEY_VIEW = "radar-view";
   try {
     var z = sessionStorage.getItem(KEY_ZONE);
     if (z === "all" || z === "japan" || z === "sea" || z === "china" || z === "oceania" || z === "europe" || z === "americas" || z === "domestic") zone = z;
     var o = sessionStorage.getItem(KEY_ORIGIN);
-    if (o === "all" || o === "ICN" || o === "GMP" || o === "PUS" || o === "CJJ" || o === "TAE" || o === "CJU") origin = o;
+    if (o){
+      var parsedO = null;
+      try { parsedO = JSON.parse(o); } catch(e){ parsedO = o; }
+      if (typeof parsedO === "string") parsedO = [parsedO];
+      if (Array.isArray(parsedO)){
+        origins = parsedO.filter(function(v){ return VALID_ORIGINS.indexOf(v) !== -1; });
+      }
+    }
     var vw = sessionStorage.getItem(KEY_VIEW);
     if (vw === "links") vw = "promo";
     if (vw === "all" || vw === "flight" || vw === "hotel" || vw === "airtel" || vw === "package" || vw === "promo") view = vw;
@@ -3707,7 +3716,7 @@
     } else {
       ROUTES.forEach(function(rt){
         if (zone !== "all" && rt.zone !== zone) return;
-        if (origin !== "all" && rt.origin !== origin) return;
+        if (origins.length > 0 && origins.indexOf(rt.origin) === -1) return;
         var co = routeCountry(rt);
         if (!seen[co]){
           seen[co] = true;
@@ -3744,17 +3753,17 @@
       ROUTES.forEach(function(rt){
         if (zone !== "all" && rt.zone !== zone) return;
         if (country !== "all" && routeCountry(rt) !== country) return;
-        if (origin !== "all" && rt.origin !== origin) return;
+        if (origins.length > 0 && origins.indexOf(rt.origin) === -1) return;
         if (!seen[rt.city]){
           seen[rt.city] = true;
           cities.push(rt.city);
         }
       });
     }
-    if (city !== "all" && !seen[city]) city = "all";
-    var html = '<button class="tab sm" data-city="all" aria-pressed="' + (city === "all") + '">전체</button>' +
+    if (selectedCities.length > 0) selectedCities = selectedCities.filter(function(c){ return !!seen[c]; });
+    var html = '<button class="tab sm" data-city="all" aria-pressed="' + (selectedCities.length === 0) + '">전체</button>' +
       cities.map(function(c){
-        return '<button class="tab sm" data-city="' + c + '" aria-pressed="' + (city === c) + '">' + c + '</button>';
+        return '<button class="tab sm" data-city="' + c + '" aria-pressed="' + (selectedCities.indexOf(c) !== -1) + '">' + c + '</button>';
       }).join("");
     cityTabsEl.innerHTML = html;
   }
@@ -3795,7 +3804,7 @@
       var ok = true;
       if (zone !== "all" && h.zone !== zone) ok = false;
       if (ok && country !== "all" && h.country !== country) ok = false;
-      if (ok && city !== "all" && h.city !== city) ok = false;
+      if (ok && selectedCities.length > 0 && selectedCities.indexOf(h.city) === -1) ok = false;
       if (ok && q){
         var hay = (h.city + " " + h.country + " " + h.sub + " " +
           h.stays.map(function(s){ return s[0]; }).join(" ")).toLowerCase();
@@ -3823,8 +3832,8 @@
       var ok = true;
       if (zone !== "all" && rt.zone !== zone) ok = false;
       if (ok && country !== "all" && routeCountry(rt) !== country) ok = false;
-      if (ok && origin !== "all" && rt.origin !== origin) ok = false;
-      if (ok && city !== "all" && rt.city !== city) ok = false;
+      if (ok && origins.length > 0 && origins.indexOf(rt.origin) === -1) ok = false;
+      if (ok && selectedCities.length > 0 && selectedCities.indexOf(rt.city) === -1) ok = false;
       if (ok && q){
         var hay = (rt.city + " " + routeCountry(rt) + " " + rt.sub + " " + rt.origin + " " + rt.dest).toLowerCase();
         if (hay.indexOf(q) === -1) ok = false;
@@ -3873,7 +3882,7 @@
       (deals === 0 ? " 지금은 목표가 이하 노선이 없어요. 금액을 올리거나 카드의 목표가를 따로 잡아 보세요." : "");
 
     zoneTabs.forEach(function(t){ t.setAttribute("aria-pressed", String(t.dataset.zone === zone)); });
-    originTabs.forEach(function(t){ t.setAttribute("aria-pressed", String(t.dataset.origin === origin)); });
+    originTabs.forEach(function(t){ t.setAttribute("aria-pressed", String(t.dataset.origin === "all" ? origins.length === 0 : origins.indexOf(t.dataset.origin) !== -1)); });
     renderHotels();
   }
 
@@ -3939,8 +3948,14 @@
   });
   originTabs.forEach(function(t){
     t.addEventListener("click", function(){
-      origin = t.dataset.origin;
-      try { sessionStorage.setItem(KEY_ORIGIN, origin); } catch(e){}
+      var o = t.dataset.origin;
+      if (o === "all"){
+        origins = [];
+      } else {
+        var idx = origins.indexOf(o);
+        if (idx === -1) origins.push(o); else origins.splice(idx, 1);
+      }
+      try { sessionStorage.setItem(KEY_ORIGIN, JSON.stringify(origins)); } catch(e){}
       editing = null;
       render();
     });
@@ -3957,7 +3972,13 @@
   cityTabsEl.addEventListener("click", function(ev){
     var btn = ev.target && ev.target.closest ? ev.target.closest("[data-city]") : null;
     if (!btn) return;
-    city = btn.dataset.city;
+    var c = btn.dataset.city;
+    if (c === "all"){
+      selectedCities = [];
+    } else {
+      var idx = selectedCities.indexOf(c);
+      if (idx === -1) selectedCities.push(c); else selectedCities.splice(idx, 1);
+    }
     editing = null;
     render();
   });
